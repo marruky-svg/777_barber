@@ -1,153 +1,103 @@
-/** Monta a app sem abrir porta nenhuma. Os testes passam aqui a sua base de dados e o seu relógio. */
-import { fileURLToPath } from 'node:url';
-import cookie from '@fastify/cookie';
-import helmet from '@fastify/helmet';
-import limitador from '@fastify/rate-limit';
-import estaticos from '@fastify/static';
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import pg from 'pg';
-import type { Config } from './config.ts';
-import { ErroApp, idRepetido } from './erros.ts';
-import { rotasClientes } from './rotas/clientes.ts';
-import { rotasEstado } from './rotas/estado.ts';
-import { nomesCookies, rotasSessao } from './rotas/sessao.ts';
-import { sessaoValida } from './sessoes.ts';
+/** Arranque: instalação, abertura dos dados, escolha do ecrã pelo endereço (#clientes, #calendario, ...). */
+import { ligarServiceWorker } from './atualizar.ts';
+import { acertarDia, avisarRepetido, el, ha, haDialogoAberto, mensagemDe } from './dialogos.ts';
+import { ecraCalendario } from './ecra-calendario.ts';
+import { ecraClientes } from './ecra-clientes.ts';
+import { CUIDADO_REPARAR, ecraDefinicoes, pedirProtecao } from './ecra-definicoes.ts';
+import { ecraFicha } from './ecra-ficha.ts';
+import { html } from './formato.ts';
+import { mostrarInstalacao, ouvirInstalacao, precisaDeInstalar } from './instalar.ts';
+import { acoes, hoje, ligar, ouvirBotoes, recarregar, redesenhar, temDados, tentar } from './nucleo.ts';
+import type { Ecra } from './nucleo.ts';
+import { ErroApp } from './regras.ts';
+import { ligarToques, mudouComOToque } from './toques.ts';
 
-export interface Deps {
-  bd: pg.Pool;
-  agora?: () => Date;
-  /** Para onde vão os logs, se não for o stdout. */
-  saidaLog?: { write(linha: string): void };
-}
-export interface Contexto { config: Config; bd: pg.Pool; agora: () => Date }
+const ECRAS: Record<string, Ecra> = { clientes: ecraClientes, calendario: ecraCalendario, cliente: ecraFicha, definicoes: ecraDefinicoes };
+const zona = el('#ecra');
+let rota = '';
+let diaDesenhado = '';
+let passos = 0;
+const posicoes = new Map<string, number>();
 
-declare module 'fastify' {
-  interface FastifyContextConfig { publica?: boolean }
-}
-
-const pasta = (caminho: string) => fileURLToPath(new URL(caminho, import.meta.url));
-
-export async function buildApp(config: Config, deps: Deps): Promise<FastifyInstance> {
-  const ctx: Contexto = { config, bd: deps.bd, agora: deps.agora ?? (() => new Date()) };
-
-  const app = Fastify({
-    logger: {
-      level: config.nivelLog,
-      serializers: { req: resumirPedido, err: resumirErro },
-      ...(deps.saidaLog && { stream: deps.saidaLog }),
-    },
-    // Só o proxy indicado pode dizer qual é o IP do visitante. Sem proxy, vale o IP da ligação.
-    trustProxy: config.proxies.length ? config.proxies : false,
-    bodyLimit: 16 * 1024,
-    // Quem envia os dados a conta-gotas não fica a ocupar ligações.
-    requestTimeout: 15_000,
-    http: { headersTimeout: 10_000, connectionsCheckingInterval: 5_000 },
-    // Por omissão o Fastify converte tipos e apaga campos a mais em silêncio. Aqui recusa-se.
-    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
-    frameworkErrors: (erro, pedido, resposta) => { responderErro(erro, pedido, resposta); },
-  });
-  app.setErrorHandler(responderErro);
-
-  await app.register(helmet, {
-    contentSecurityPolicy: {
-      useDefaults: false,
-      directives: {
-        defaultSrc: ["'none'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'"],
-        fontSrc: ["'self'"],
-        imgSrc: ["'self'"],
-        connectSrc: ["'self'"],
-        formAction: ["'self'"],
-        baseUri: ["'none'"],
-        frameAncestors: ["'none'"],
-      },
-    },
-    frameguard: { action: 'deny' },
-    referrerPolicy: { policy: 'no-referrer' },
-    hsts: config.https ? { maxAge: 31_536_000, includeSubDomains: false } : false,
-  });
-  await app.register(cookie);
-
-  // Travão geral por IP, antes de tudo o resto (incluindo a consulta da sessão). O login tem outro, mais apertado.
-  await app.register(limitador, { global: false, max: 300, timeWindow: '1 minute' });
-  // no-store em tudo; os ficheiros da página trocam-no pelo deles. Decidir pelo endereço falhava com /%61pi/...
-  app.addHook('onRequest', async (_pedido, resposta) => { resposta.header('cache-control', 'no-store'); });
-  app.addHook('onRequest', app.rateLimit());
-
-  await app.register(async (api) => {
-    api.addHook('onRequest', async (pedido) => recusarOutrasOrigens(pedido, config.origem));
-    // Negar por defeito: só passa sem sessão a rota que disser explicitamente que é pública.
-    const { sessao } = nomesCookies(config.https);
-    api.addHook('onRequest', async (pedido) => {
-      if (pedido.routeOptions.config.publica === true) return;
-      if (!await sessaoValida(ctx.bd, pedido.cookies[sessao], ctx.agora())) {
-        throw new ErroApp('sem_sessao', 'Entra na tua conta para continuar.', 401);
-      }
-    });
-    api.setNotFoundHandler(naoEncontrado);
-    await rotasSessao(api, ctx);
-    rotasEstado(api, ctx);
-    rotasClientes(api, ctx);
-  }, { prefix: '/api' });
-
-  // wildcard: false cria uma rota por ficheiro. Uma rota "/*" apanhava também /api/qualquer-coisa, fora da regra da sessão.
-  // no-cache: o browser pergunta sempre se mudou (ETag), para uma versão nova aparecer logo.
-  await app.register(estaticos, {
-    root: pasta('../public/'), wildcard: false, cacheControl: false, setHeaders: (resposta) => { resposta.header('cache-control', 'no-cache'); },
-  });
-  await app.register(estaticos, {
-    root: pasta('../node_modules/@fontsource-variable/archivo/files/'), prefix: '/letra/', wildcard: false, decorateReply: false, maxAge: '7d',
-  });
-  app.setNotFoundHandler(naoEncontrado);
-  return app;
-}
-
-/**
- * Proteção contra CSRF, além do SameSite. Os browsers enviam sempre Origin nas escritas feitas por fetch,
- * e um formulário de outro site não consegue enviar application/json sem autorização.
- */
-function recusarOutrasOrigens(pedido: FastifyRequest, origem: string): void {
-  if (pedido.method === 'GET' || pedido.method === 'HEAD') return;
-  if (pedido.headers.origin !== origem) throw new ErroApp('origem_recusada', 'Pedido recusado.', 403);
-  const tipo = pedido.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
-  if (tipo !== 'application/json') throw new ErroApp('tipo_invalido', 'Pedido recusado.', 415);
-}
-
-function naoEncontrado(): never {
-  throw new ErroApp('nao_encontrado', 'Não encontrei o que pediste.', 404);
-}
-
-function responderErro(erro: FastifyError | Error, pedido: FastifyRequest, resposta: FastifyReply): void {
-  const { estado, codigo, mensagem } = traduzirErro(erro);
-  if (estado >= 500) pedido.log.error({ err: erro }, 'erro interno');
-  void resposta.code(estado).header('cache-control', 'no-store').send({ erro: codigo, mensagem });
-}
-
-function traduzirErro(erro: FastifyError | Error): { estado: number; codigo: string; mensagem: string } {
-  if (erro instanceof ErroApp) return { estado: erro.estado, codigo: erro.codigo, mensagem: erro.message };
-  if (erro instanceof pg.DatabaseError && erro.code === '23505') {
-    return erro.constraint === 'cliente_telemovel_unico'
-      ? { estado: 409, codigo: 'telemovel_repetido', mensagem: 'Esse número já é de outro cliente.' }
-      : traduzirErro(idRepetido());
+function desenhar(): void {
+  if (!temDados()) return;
+  const [nome = '', parametro = ''] = location.hash.slice(1).split('/');
+  const ecra = Object.hasOwn(ECRAS, nome) ? ECRAS[nome] as Ecra : ecraClientes;
+  const nova = location.hash || '#clientes';
+  const mudou = nova !== rota;
+  const foco = (document.activeElement as HTMLElement | null)?.dataset?.k;
+  if (mudou) {
+    zona.replaceChildren();
+    rota = nova;
   }
-  const estado = 'statusCode' in erro ? erro.statusCode ?? 500 : 500;
-  if (estado === 413) return { estado, codigo: 'pedido_grande', mensagem: 'O pedido é demasiado grande.' };
-  if (estado === 415) return { estado, codigo: 'tipo_invalido', mensagem: 'Pedido recusado.' };
-  if (estado === 429) return { estado, codigo: 'demasiados_pedidos', mensagem: 'Demasiados pedidos. Espera um minuto e tenta outra vez.' };
-  if (estado >= 400 && estado < 500) return { estado, codigo: 'pedido_invalido', mensagem: 'Os dados enviados não estão certos.' };
-  return { estado: 500, codigo: 'erro_interno', mensagem: 'Algo correu mal do nosso lado. Tenta outra vez.' };
-}
-
-/* LOGS: nunca levam corpos, cookies, nem o texto dos erros do PostgreSQL, que pode trazer nomes e telemóveis. */
-function resumirPedido(pedido: FastifyRequest) {
-  return { method: pedido.method, url: pedido.url.split('?')[0], remoteAddress: pedido.ip };
-}
-
-function resumirErro(erro: Error) {
-  const linhas = erro.stack?.split('\n').filter((l) => l.startsWith('    at ')).join('\n') ?? '';
-  if (erro instanceof pg.DatabaseError) {
-    return { type: 'DatabaseError', message: `PostgreSQL ${erro.code}, ${erro.table ?? ''} ${erro.constraint ?? ''}`, stack: linhas };
+  diaDesenhado = hoje();
+  ecra.desenhar(zona, parametro);
+  el('#separadores').hidden = false;
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('#separadores a')) {
+    const aqui = a.hash === (ecra === ecraCalendario ? '#calendario' : '#clientes') && ecra !== ecraDefinicoes;
+    if (aqui) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  return { type: erro.name, code: 'code' in erro ? String(erro.code) : undefined, message: erro.message, stack: linhas };
+  if (mudou) {
+    scrollTo(0, posicoes.get(rota) ?? 0);
+    ha('h1[tabindex]', zona)?.focus({ preventScroll: true });
+  } else if (foco && !haDialogoAberto()) {
+    ha(`[data-k="${CSS.escape(foco)}"]`, zona)?.focus({ preventScroll: true });
+  }
 }
+
+function mostrarFalha(e: unknown): void {
+  const codigo = e instanceof ErroApp ? e.codigo : '';
+  const estragados = codigo === 'dados_estragados';
+  el('#separadores').hidden = true;
+  rota = '';
+  zona.innerHTML = html`<div class="wrap vazio"><h1>${estragados ? 'Os dados guardados têm um problema' : 'Não consegui abrir os dados'}</h1>
+    <p>${mensagemDe(e)}</p>
+    ${estragados
+      ? html`<p>Nada foi apagado. Guarda primeiro um ficheiro com o que existe e mostra-o a quem te fez a app. Depois podes restaurar esse ficheiro reparado, ou a última cópia boa. Não apagues as cópias antigas.</p><p>${CUIDADO_REPARAR}</p>
+        <button class="y" data-acao="copia-por-reparar">Guardar o que existe</button><button data-acao="restaurar">Restaurar uma cópia</button>`
+      : codigo === 'sem_ligacao' || codigo === 'demora' ? html`<button class="y" data-acao="reabrir">Reabrir</button>`
+        : html`<button class="y" data-acao="tentar-abrir">Tentar outra vez</button>`}</div>`.texto;
+}
+
+async function abrirDados(): Promise<void> {
+  zona.innerHTML = html`<div class="wrap vazio"><h1>A abrir…</h1></div>`.texto;
+  const demora = setTimeout(() => mostrarFalha(new ErroApp('demora', 'O telemóvel está a demorar a responder. Reabre a app. Se continuar, reinicia o telemóvel.')), 10_000);
+  try {
+    await recarregar();
+    void pedirProtecao().then(desenharSeDefinicoes);
+  } catch (e) {
+    mostrarFalha(e);
+  } finally {
+    clearTimeout(demora);
+  }
+}
+
+const desenharSeDefinicoes = () => { if (rota === '#definicoes') desenhar(); };
+
+acoes['tentar-abrir'] = abrirDados;
+acoes.voltar = () => { if (passos > 0) history.back(); else location.replace('#clientes'); };
+
+addEventListener('scroll', () => { if (rota === '#clientes' || rota === '#calendario') posicoes.set(rota, scrollY); }, { passive: true });
+addEventListener('hashchange', () => { passos++; desenhar(); mudouComOToque(); });
+
+// Ao voltar à app, ou à meia-noite com ela aberta, "hoje", os prazos e o mês podem ter mudado.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && temDados()) void tentar(recarregar);
+});
+setInterval(() => {
+  if (!temDados() || hoje() === diaDesenhado) return;
+  redesenhar();
+  document.querySelectorAll<HTMLElement>('dialog[open]').forEach(acertarDia);
+}, 20_000);
+
+const fundo = el('#fundo');
+new ResizeObserver(() => document.documentElement.style.setProperty('--fundo', `${fundo.offsetHeight}px`)).observe(fundo);
+
+history.scrollRestoration = 'manual';
+ouvirInstalacao();
+ligarToques(avisarRepetido);
+ouvirBotoes();
+ligar(desenhar);
+void ligarServiceWorker();
+if (precisaDeInstalar()) mostrarInstalacao(zona, abrirDados);
+else void abrirDados();

@@ -1,158 +1,58 @@
 # Planos 777
 
-Registo dos planos de cortes da 777 Barber House. Um plano dá 4 cortes, o do dia do pagamento já conta, e o 5.º é a renovação.
+App para o telemóvel do barbeiro: quantos cortes tem cada cliente, quando foram feitos e quanto entrou. Não tem servidor nem conta. Depois de instalada funciona sem internet, e os dados ficam só naquele telemóvel.
 
-Node 22, TypeScript, Fastify e PostgreSQL 16, sem ORM e sem framework no browser.
+## Publicar no GitHub Pages
 
-## Onde está cada coisa
+1. Cria um repositório no GitHub e envia esta pasta para o ramo `main`.
+2. Em **Settings > Pages > Source**, escolhe **GitHub Actions**.
+3. A cada envio para `main`, o GitHub testa, constrói e publica. O endereço aparece no separador **Actions**.
 
-| Ficheiro | O que faz |
-|---|---|
-| `src/regras.ts` | Todas as regras do negócio, em funções puras. Começar por aqui |
-| `src/app.ts` | Monta o servidor: cabeçalhos, sessão obrigatória, CSRF, erros e logs |
-| `src/rotas/` | Os endereços da API e a validação dos pedidos |
-| `src/dados.ts`, `src/bd.ts` | Leituras, transações e migrações |
-| `src/sessoes.ts`, `src/password.ts`, `src/limites.ts` | Sessões, Argon2id e travão ao login |
-| `src/config.ts` | Variáveis de ambiente. Recusa configurações inseguras |
-| `migracoes/` | SQL por ordem. Nunca alterar um ficheiro já aplicado: criar `002_...sql` |
-| `public/` | A página. Só mostra o que o servidor calcula |
+O que se publica é só o código da app: os clientes nunca saem do telemóvel. O endereço tem de ficar sempre o mesmo, porque os dados estão ligados a ele. 
 
-## Instalar num servidor
+**Usa uma conta ou organização do GitHub só para esta app.** Todas as páginas em `utilizador.github.io` partilham o mesmo armazenamento: qualquer outro projeto publicado na mesma conta consegue ler, mudar ou apagar os clientes.
 
-Precisas de um servidor Linux com Docker (e Compose), 1 GB de memória, as portas 80 e 443 abertas, e um domínio a apontar para ele.
+## Instalar
 
-No DNS cria só o registo **A** (IPv4), sem **AAAA**. Pela rede do Docker, os visitantes IPv6 podiam chegar à app todos com o mesmo IP, e um atacante gastava as tentativas de login de toda a gente.
+- **iPhone (iOS 15.4 ou mais recente):** abre o endereço no Safari, toca em Partilhar, **Adicionar ao ecrã principal**. Usa sempre o ícone: o que se regista no Safari não passa para a app instalada.
+- **Android:** abre no Chrome, três pontos, **Adicionar ao ecrã principal** ou **Instalar app**.
 
-1. **No teu computador**, não no servidor, instala o [age](https://github.com/FiloSottile/age) e cria a chave das cópias:
+Depois de instalar, abre-a uma vez com internet. Em **Definições > Neste telemóvel** tem de dizer "Pronta a usar sem internet: sim".
 
-   ```
-   age-keygen -o chave-copias.txt
-   ```
+## Cópias e troca de telemóvel
 
-   Guarda o ficheiro em dois sítios seguros, por exemplo um gestor de passwords e uma pen. **Sem ele as cópias não se abrem.** O servidor só recebe a chave pública (`age1...`), por isso quem o invadir não consegue ler as cópias antigas.
+Sem cópias, perder o telemóvel é perder tudo. Em **Definições > Guardar cópia** sai um ficheiro com nomes e telemóveis: guarda-o num sítio privado fora do telemóvel (iCloud, Google Drive). A app lembra ao fim de 7 dias ou de 20 alterações sem cópia. O ficheiro é `.txt` porque o Android não deixa partilhar `.json`; por dentro é JSON. Depois de a cópia nova estar fora do telemóvel, apaga as antigas da pasta Transferências: qualquer pessoa com o telemóvel na mão as pode abrir.
 
-2. No servidor, dentro da pasta do projeto, prepara a configuração:
+Para mudar de telemóvel: faz uma cópia no antigo, instala a app no novo, e em **Definições > Restaurar uma cópia** escolhe o ficheiro. Restaurar substitui tudo o que lá estiver. Um ficheiro com erros é recusado e não muda nada.
 
-   ```
-   cp .env.exemplo .env
-   chmod 600 .env
-   mkdir -p copias
-   id -u; id -g
-   nano .env
-   ```
+**Cliente com problema:** se um registo se estragar, a app mostra-o à parte e os outros continuam a funcionar. **Guardar ficheiro para reparar** leva tudo, incluindo o que está estragado. Corrige-o num editor de texto (a mensagem diz qual o cliente e o erro) e restaura-o. A cópia normal deixa esses registos de fora, e diz isso: enquanto houver um cliente com problema, **não apagues as cópias antigas**. O ficheiro para reparar tem os dados de todos os clientes: envia-o só a quem o vai reparar, e apaga-o depois.
 
-   Os dois números que o `id` mostrar vão para `COPIAS_UID` e `COPIAS_GID`. A pasta `copias/` tem de ser criada por ti antes do primeiro arranque: se for o Docker a criá-la fica do root e as cópias falham.
+## Mudar o código
 
-3. Arranca:
-
-   ```
-   docker compose up -d --build
-   docker compose ps
-   ```
-
-4. Cria a conta do barbeiro. A password é pedida sem aparecer no ecrã e tem no mínimo 12 caracteres:
-
-   ```
-   docker compose exec app node dist/comandos/criar-utilizador.js
-   ```
-
-5. Abre `https://o-teu-dominio` no telemóvel e entra.
-
-6. Confirma que a app vê os IPs verdadeiros. Entra com os dados móveis do telemóvel e compara `remoteAddress` com o IP que um site como `ifconfig.me` mostra nesse telemóvel:
-
-   ```
-   docker compose logs app | grep remoteAddress | tail
-   ```
-
-   Se aparecer sempre `172.30.77.x`, o limite de tentativas por IP não está a funcionar e é preciso corrigir antes de usar.
-
-As passwords da base de dados só são usadas na primeira vez que ela é criada. Mudá-las depois no `.env` não chega, também é preciso mudá-las no PostgreSQL.
-
-A rede interna usa `172.30.77.0/24`. Se já estiver ocupada no servidor, muda-a em `compose.yaml` nos cinco sítios onde aparece `172.30.77`.
-
-## Mudar a password
-
-Também termina todas as sessões. É o que se faz se o telemóvel se perder.
-
-```
-docker compose exec app node dist/comandos/mudar-password.js
-```
-
-## Se o login ficar bloqueado
-
-São 10 tentativas por IP em cada 15 minutos e 50 no total. O bloqueio acaba sozinho ao fim desse tempo. Um telemóvel onde ele já entrou tem uma contagem à parte e não é afetado por ataques de fora.
-
-Um aparelho **novo**, ou um onde se apagaram os cookies ou se mudou a password, não tem essa proteção: durante um ataque continuado pode ficar sem conseguir entrar. Para resolver, avisa-o para ter a página aberta e reinicia a app, que guarda os contadores em memória, e ele entra logo a seguir:
-
-```
-docker compose restart app
-```
-
-A partir daí esse aparelho já é conhecido. Se o ataque não parar, este comando mostra os IPs que mais tentaram entrar, para os bloqueares na firewall do servidor:
-
-```
-docker compose logs --no-log-prefix app | grep api/entrar | grep -o '"remoteAddress":"[^"]*"' | sort | uniq -c | sort -rn | head
-```
-
-## Atualizar
-
-Faz primeiro uma cópia. As migrações novas aplicam-se sozinhas no arranque.
-
-```
-docker compose exec copias copia.sh
-docker compose build --pull
-docker compose pull caddy bd
-docker compose up -d
-```
-
-## Cópias de segurança
-
-O serviço `copias` faz uma cópia cifrada por dia em `copias/` e apaga as que passam de `RETENCAO_DIAS`. Em `docker compose ps` aparece `unhealthy` se a última tiver mais de 26 horas.
-
-**Estas cópias estão no mesmo servidor.** Leva-as regularmente para outro sítio, por exemplo, a partir do teu computador:
-
-```
-rsync -a utilizador@servidor:planos777/copias/ ./copias-777/
-```
-
-Um cliente apagado na app continua nas cópias até elas expirarem.
-
-## Restaurar
-
-Leva a chave privada para o servidor só durante o restauro. Experimenta isto uma vez antes de precisares. Serve também para cópias feitas antes de uma atualização: as migrações em falta aplicam-se quando a app arranca.
-
-```
-docker compose stop app
-docker compose run --rm -v "$PWD/chave-copias.txt:/chave.txt:ro" copias restaurar.sh /copias/planos-AAAAMMDD-HHMMSS.dump.age /chave.txt
-docker compose start app
-rm chave-copias.txt
-```
-
-## Desenvolver
-
-Precisas de Node 22.18 ou mais recente e de um PostgreSQL 16 local. Cria um ficheiro `.env.dev` (não vai para o servidor):
-
-```
-NODE_ENV=development
-ORIGEM=http://localhost:3000
-DATABASE_URL=postgres://planos:teste@localhost:5432/planos
-```
+Precisa do Node 22.18 ou mais recente.
 
 ```
 npm ci
-npm run build
-node --env-file=.env.dev dist/comandos/criar-utilizador.js
-node --env-file=.env.dev --watch src/servidor.ts
+npm test            # tipos e regras
+npm run build       # cria dist/
+npm run servir      # http://localhost:4777/planos/
+pip install playwright==1.63.0 && npm run test:ecra   # percorre a app no Chrome (uns 10 minutos)
 ```
 
-Abre exatamente o endereço de `ORIGEM`: `127.0.0.1` em vez de `localhost` faz recusar as escritas. Em `http://localhost` os cookies vão sem `Secure`; em produção a app nem arranca sem https.
+| Ficheiro em `src/` | O que faz |
+| --- | --- |
+| `regras.ts`, `acoes.ts`, `calendario.ts` | regras e contas, sem ecrã nem base de dados |
+| `validar.ts`, `copia.ts` | verificar dados, cópia e folha de cálculo |
+| `dados.ts` | IndexedDB, o único sítio que grava |
+| `nucleo.ts`, `app.ts` | dados em memória, gravar com Anular, escolha do ecrã |
+| `ecra-*.ts`, `formularios.ts`, `dialogos.ts` | o que se vê |
+| `toques.ts` | toques duplos, e não redesenhar com o dedo pousado |
+| `sw.ts`, `atualizar.ts` | funcionar sem internet e trocar de versão |
 
-Testes: `TESTE_DATABASE_URL=postgres://... npm test`. O utilizador da base de dados tem de poder criar bases de dados, porque cada ficheiro de testes cria a sua e apaga-a no fim.
+Cuidados:
 
-Testes no browser, a 390 e a 360 px, com rede lenta e com falhas. Precisam de Google Chrome em `/usr/bin/google-chrome` e de Python com Playwright (`pip install playwright`). As imagens ficam na pasta indicada:
+- Todo o HTML passa por `` html`...` `` (em `formato.ts`), que escapa os valores. Não juntes texto à mão em `innerHTML`.
+- Uma regra nova vai para `regras.ts` e é usada em `acoes.ts` e em `validar.ts`, para as cópias a cumprirem também.
+- Se mudares a forma dos dados: sobe `VERSAO` em `dados.ts` com um passo que converta os antigos, sobe `VERSAO_FORMATO` em `copia.ts`, e continua a aceitar as cópias antigas.
 
-```
-TESTE_DATABASE_URL=postgres://... python3 testes/ecra.py /tmp/ecra
-```
-
-Com `CENARIO=nome_da_funcao` corre só um.
+**Lançar uma versão:** envia para `main`. A versão é calculada a partir do conteúdo. Quando ele abrir a app com internet, ela descarrega a versão nova e mostra "Há uma versão nova da app". Troca quando ele tocar em **Atualizar**, ou sozinha da próxima vez que fechar a app por completo e a voltar a abrir.
