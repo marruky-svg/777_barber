@@ -1,0 +1,5 @@
+# HTTPS automático. O Caddy ignora o X-Forwarded-For que venha de fora e escreve o IP verdadeiro.
+{$DOMINIO} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

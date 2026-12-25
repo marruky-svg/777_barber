@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<title>Planos 777</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d0d0d">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<svg class="simbolos" width="0" height="0" aria-hidden="true"><symbol id="n" viewBox="-12 -4 576 518"><path d="M348 104L200 243C140 299 111 340 111 398C112 461 158 500 215 500L236 500C276 498 285 479 267 455C249 430 240 405 240 378C241 310 280 256 330 198L418 96C436 84 434 50 410 48C392 47 384 62 388 78Z"/><path d="M10 160L23 86C27 64 38 54 60 54L412 50L446 17C459 5 479 16 471 34C468 43 473 44 486 41L530 31C547 27 546 41 532 53C508 73 465 86 420 96L346 106L312 107L245 160Z"/></symbol></svg>
+
+<main id="entrada" class="wrap" hidden>
+  <form id="fE" novalidate>
+    <img src="logo.svg" alt="777 Barber House">
+    <h1>Planos</h1>
+    <p id="eNota" class="soft" hidden></p>
+    <label>Utilizador<input id="eNome" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40"></label>
+    <label>Password<input id="ePass" name="password" type="password" autocomplete="current-password" maxlength="200"></label>
+    <p id="eErro" class="erro" role="alert" hidden></p>
+    <button class="y">Entrar</button>
+  </form>
+</main>
+
+<div id="app">
+  <header><div class="wrap"><img src="logo.svg" alt="777 Barber House"><h1>Planos</h1><button id="bDef">Definições</button></div></header>
+  <section id="resumo" aria-label="Resumo"><div class="wrap"><p><b id="rA">–</b><span id="rAt">planos ativos</span></p><p><b id="rR">–</b><span>por renovar</span></p><p><b id="rE">–</b><span>recebido este mês</span></p></div></section>
+  <div id="velho" role="status" hidden><div class="wrap"><p>Não consegui atualizar. Os totais podem estar desatualizados.</p><button id="bAtualizar">Atualizar</button></div></div>
+  <div id="barra"><div class="wrap"><input id="q" type="search" placeholder="Procurar por nome ou telefone" aria-label="Procurar cliente" autocomplete="off"><button id="bNovo" class="y">Novo cliente</button><div id="filtros" role="group" aria-label="Filtrar"></div></div></div>
+  <main class="wrap"><div id="vazio"><h2 id="vT">A abrir o registo…</h2><p id="vP" class="soft"></p><button id="bTentar" hidden>Tentar outra vez</button></div><div id="lista"></div></main>
+</div>
+
+<dialog id="dN" aria-labelledby="nT"><form id="fN" novalidate><h2 id="nT">Novo cliente</h2>
+<label>Nome<input id="nNome" autocomplete="off" maxlength="80"></label>
+<label>Telemóvel (para enviar o saldo por WhatsApp)<input id="nTel" type="tel" inputmode="tel" autocomplete="off" maxlength="20"></label>
+<div class="fila" id="nPlano"><label>Pagou o plano em<input id="nPago" type="date"></label><label>Valor (€)<input id="nPreco" type="number" inputmode="decimal" min="0" step="0.01"></label><label>Cortes já usados<select id="nUsados"></select></label></div>
+<p id="nNota" class="soft">Se paga e corta hoje, deixa 1: o corte de hoje já conta.</p>
+<p id="nErro" class="erro" role="alert" hidden></p>
+<div class="fila"><button type="button" data-fechar>Cancelar</button><button class="y" id="nOk">Guardar cliente</button></div></form></dialog>
+
+<dialog id="dR" aria-labelledby="rT"><form id="fR" novalidate><h2 id="rT">Renovar plano</h2><p id="rP"></p>
+<div class="fila"><label>Pagou em<input id="rPago" type="date"></label><label>Valor (€)<input id="rPreco" type="number" inputmode="decimal" min="0" step="0.01"></label></div>
+<label class="visto"><input id="rCorta" type="checkbox"><span>Cortou nesse dia (já conta como um dos cortes)</span></label>
+<p id="rErro" class="erro" role="alert" hidden></p>
+<div class="fila"><button type="button" data-fechar>Cancelar</button><button class="y" id="rOk">Confirmar pagamento</button></div></form></dialog>
+
+<dialog id="dC" aria-label="Ficha do cliente"></dialog>
+
+<dialog id="dA" aria-labelledby="aT"><form method="dialog"><h2 id="aT"></h2><p id="aP"></p><div class="fila"><button value="nao">Cancelar</button><button value="sim" class="y" id="aSim"></button></div></form></dialog>
+
+<dialog id="dD" aria-labelledby="dT"><form id="fD" novalidate><h2 id="dT">Definições do plano</h2>
+<div class="fila"><label>Preço (€)<input id="dPreco" type="number" inputmode="decimal" min="0" step="0.01"></label><label>Cortes por plano<input id="dCortes" type="number" inputmode="numeric" min="1" max="20" step="1"></label></div>
+<label>Prazo dos cortes<select id="dPrazo"><option value="nenhum">Sem prazo, só contam os cortes</option><option value="perde">Um mês, o que sobra perde-se</option><option value="acumula">Um mês, o que sobra passa para o plano seguinte</option></select></label>
+<p class="soft">O preço e o número de cortes novos só valem para os próximos planos. O prazo vale já para todos.</p>
+<p id="dErro" class="erro" role="alert" hidden></p>
+<div class="fila"><button type="button" data-fechar>Cancelar</button><button class="y" id="dOk">Guardar</button></div>
+<button type="button" id="bCsv">Copiar tudo para folha de cálculo</button>
+<button type="button" id="bSair">Sair da conta</button></form></dialog>
+
+<div id="toast" role="status" popover="manual"></div>
+</body>
+</html>

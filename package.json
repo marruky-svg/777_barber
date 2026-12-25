@@ -1,0 +1,32 @@
+{
+  "name": "planos777",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Registo dos planos de cortes da 777 Barber House",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "start": "node dist/servidor.js",
+    "test": "tsc -p tsconfig.json && node --test --test-concurrency=1 \"testes/**/*.test.ts\"",
+    "criar-utilizador": "node dist/comandos/criar-utilizador.js",
+    "mudar-password": "node dist/comandos/mudar-password.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/rate-limit": "11.3.1",
+    "@fastify/static": "11.0.0",
+    "@fontsource-variable/archivo": "5.3.1",
+    "@node-rs/argon2": "2.2.2",
+    "fastify": "5.12.10",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "typescript": "7.1.2"
+  }
+}

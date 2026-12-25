@@ -1,0 +1,6 @@
+FROM postgres:16-alpine
+RUN apk add --no-cache age
+COPY scripts/copia.sh scripts/copias-diarias.sh scripts/restaurar.sh /usr/local/bin/
+RUN chmod 755 /usr/local/bin/copia.sh /usr/local/bin/copias-diarias.sh /usr/local/bin/restaurar.sh
+ENTRYPOINT []
+CMD ["copias-diarias.sh"]
